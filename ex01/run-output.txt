@@ -1,0 +1,61 @@
+root@rikkei-lab:~/ex01# systemd-run -q --unit=webapp --working-directory=/root/ex01 python3 app.py 8080 webapp; nginx -v
+nginx version: nginx/1.24.0 (Ubuntu)
+root@rikkei-lab:~/ex01# cp app.conf.broken /etc/nginx/sites-available/app.conf && ln -s /etc/nginx/sites-available/app.conf /etc/nginx/sites-enabled/app.conf && ls -l /etc/nginx/sites-enabled/
+total 8
+lrwxrwxrwx. 1 root root 35 Dec 23 15:17 app.conf -> /etc/nginx/sites-available/app.conf
+lrwxrwxrwx. 1 root root 34 Dec 23 14:46 default -> /etc/nginx/sites-available/default
+root@rikkei-lab:~/ex01# systemctl reload nginx; echo "reload exit code: $?"
+Job for nginx.service failed.
+See "systemctl status nginx.service" and "journalctl -xeu nginx.service" for details.
+reload exit code: 1
+root@rikkei-lab:~/ex01# systemctl restart nginx; echo "restart exit code: $?"; systemctl is-active nginx
+Job for nginx.service failed because the control process exited with error code.
+See "systemctl status nginx.service" and "journalctl -xeu nginx.service" for details.
+restart exit code: 1
+failed
+root@client:~# curl -sS -o /dev/null -w 'HTTP %{http_code}\n' http://example.com/
+curl: (7) Failed to connect to example.com port 80 after 0 ms: Couldn't connect to server
+HTTP 000
+root@rikkei-lab:~/ex01# journalctl -u nginx --no-pager -o cat | grep emerg | tail -n 1
+2026/12/23 15:17:10 [emerg] 431#431: invalid number of arguments in "proxy_pass" directive in /etc/nginx/sites-enabled/app.conf:7
+root@rikkei-lab:~/ex01# nginx -t
+2026/12/23 15:17:10 [emerg] 451#451: invalid number of arguments in "proxy_pass" directive in /etc/nginx/sites-enabled/app.conf:7
+nginx: configuration file /etc/nginx/nginx.conf test failed
+root@rikkei-lab:~/ex01# cat -n /etc/nginx/sites-enabled/app.conf
+     1	server {
+     2	    listen 80;
+     3	    server_name example.com;
+     4	
+     5	    location / {
+     6	        proxy_pass http://localhost:8080
+     7	        proxy_set_header Host $host;
+     8	        proxy_set_header X-Real-IP $remote_addr;
+     9	    }
+    10	}
+root@rikkei-lab:~/ex01# diff app.conf.broken app.conf
+0a1
+> # /etc/nginx/sites-available/app.conf (fixed)
+6c7
+<         proxy_pass http://localhost:8080
+---
+>         proxy_pass http://localhost:8080;   # the missing ';' was here (line 6)
+root@rikkei-lab:~/ex01# cp app.conf /etc/nginx/sites-available/app.conf && nginx -t
+nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
+nginx: configuration file /etc/nginx/nginx.conf test is successful
+root@rikkei-lab:~/ex01# nginx -t && systemctl restart nginx && systemctl is-active nginx   # nginx is down: restart (start) is needed this time
+nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
+nginx: configuration file /etc/nginx/nginx.conf test is successful
+active
+root@client:~# curl -si http://example.com/
+HTTP/1.1 200 OK
+Server: nginx/1.24.0 (Ubuntu)
+Date: Wed, 23 Dec 2026 15:17:10 GMT
+Content-Type: application/json
+Content-Length: 199
+Connection: keep-alive
+
+{"service": "webapp", "port": 8080, "method": "GET", "path": "/", "remote_addr": "127.0.0.1", "host": "example.com", "x_real_ip": "192.168.160.3", "x_forwarded_for": null, "x_forwarded_proto": null}
+root@rikkei-lab:~/ex01# nginx -t && systemctl reload nginx && echo 'reloaded (the right command for later changes while nginx is running)'
+nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
+nginx: configuration file /etc/nginx/nginx.conf test is successful
+reloaded (the right command for later changes while nginx is running)
